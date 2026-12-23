@@ -1,0 +1,17 @@
+{
+  "name": "whydown",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "whydown": "./dist/index.js" },
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@whydown/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "^7.1.2"
+  }
+}

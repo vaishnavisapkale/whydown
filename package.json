@@ -9,6 +9,8 @@
     "build": "pnpm -r build",
     "demo:up": "docker compose up --build",
     "demo:down": "docker compose down",
-    "load": "pnpm --filter @demo/load start"
+    "load": "pnpm --filter @demo/load start",
+    "whydown": "pnpm --silent --filter 'whydown...' build && node packages/cli/dist/index.js",
+    "test": "pnpm -r test"
   }
 }
