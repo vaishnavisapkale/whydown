@@ -16,6 +16,10 @@ const sdk = new NodeSDK({
       // Low-level network steps. Switched off to keep traces easy to read.
       "@opentelemetry/instrumentation-net": { enabled: false },
       "@opentelemetry/instrumentation-dns": { enabled: false },
+      // Leave the chaos switches out of the telemetry, see chaos.ts.
+      "@opentelemetry/instrumentation-http": {
+        ignoreIncomingRequestHook: (req) => req.url?.startsWith("/chaos") ?? false,
+      },
       // Records the same steps as the express instrumentation, so we'd see them twice.
       "@opentelemetry/instrumentation-router": { enabled: false },
     }),
