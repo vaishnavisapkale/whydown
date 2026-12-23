@@ -4,3 +4,5 @@ dist/
 .env
 .env.*
 .DS_Store
+# local list of deploys, see packages/core/src/connectors/changes.ts
+changes.jsonl

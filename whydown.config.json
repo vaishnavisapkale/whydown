@@ -1,5 +1,6 @@
 {
   "prometheus": { "url": "http://localhost:9090" },
   "loki": { "url": "http://localhost:3100" },
-  "tempo": { "url": "http://localhost:3200" }
+  "tempo": { "url": "http://localhost:3200" },
+  "changes": { "file": "changes.jsonl" }
 }

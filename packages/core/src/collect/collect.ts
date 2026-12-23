@@ -3,9 +3,12 @@ import type { Connectors } from "../connectors/index.js";
 import type { TimeWindow } from "../connectors/types.js";
 import type { Compared, Investigation, RawData } from "../types.js";
 
+// A deploy can cause trouble some time later, so look back at least this far.
+const MIN_CHANGES_LOOKBACK_MS = 60 * 60 * 1000;
+
 export async function collect(connectors: Connectors, investigation: Investigation): Promise<RawData> {
   const { service } = investigation;
-  const { prometheus, loki, tempo } = connectors;
+  const { prometheus, loki, tempo, changes: changeLog } = connectors;
   const unavailable: RawData["unavailable"] = [];
 
   // The period of the same length just before, to see what was normal.
@@ -31,7 +34,7 @@ export async function collect(connectors: Connectors, investigation: Investigati
     }
   }
 
-  const [metrics, logs, traces] = await Promise.all([
+  const [metrics, logs, traces, changes] = await Promise.all([
     attempt("prometheus", prometheus && (() => compare((window) => prometheus.getCallStats(window, service)))),
     attempt("loki", loki && (() => compare((window) => loki.getErrorLogs(window, service)))),
     attempt(
@@ -45,6 +48,17 @@ export async function collect(connectors: Connectors, investigation: Investigati
           return { failed, slowest };
         }),
     ),
+    attempt(
+      "changes",
+      changeLog &&
+        (async () => {
+          const start = new Date(investigation.start.getTime() - Math.max(lengthMs, MIN_CHANGES_LOOKBACK_MS));
+          const { changes, badLines } = await changeLog.getChanges({ start, end: investigation.end });
+          // Use the lines we could read, but don't hide that some are missing.
+          if (badLines > 0) unavailable.push({ source: "changes", reason: `skipped ${badLines} invalid lines` });
+          return changes;
+        }),
+    ),
   ]);
-  return { metrics, logs, traces, unavailable };
+  return { metrics, logs, traces, changes, unavailable };
 }

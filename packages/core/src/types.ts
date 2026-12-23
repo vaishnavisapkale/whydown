@@ -1,4 +1,5 @@
 // The main data types that move through WhyDown.
+import type { Change } from "./connectors/changes.js";
 import type { ErrorLogs } from "./connectors/loki.js";
 import type { CallStats } from "./connectors/prometheus.js";
 import type { Trace } from "./connectors/tempo.js";
@@ -24,6 +25,7 @@ export interface RawData {
   metrics?: Compared<CallStats[]>;
   logs?: Compared<ErrorLogs>;
   traces?: { failed: Trace[]; slowest: Trace[] };
+  changes?: Change[]; // newest first
   unavailable: { source: string; reason: string }[];
 }
 

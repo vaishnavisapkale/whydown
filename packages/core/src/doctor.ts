@@ -10,7 +10,9 @@ export interface SourceCheck {
 }
 
 export async function runDoctor(connectors: Connectors, window: TimeWindow): Promise<SourceCheck[]> {
-  const configured = Object.values(connectors).filter((c): c is Connector => c !== undefined);
+  const { prometheus, loki, tempo } = connectors;
+  const all: (Connector | undefined)[] = [prometheus, loki, tempo];
+  const configured = all.filter((c) => c !== undefined);
 
   // All checks run at the same time. A failing tool becomes a result with an
   // error, so it never stops the others.

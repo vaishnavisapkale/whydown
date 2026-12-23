@@ -1,5 +1,6 @@
 // Reads whydown.config.json, which says where the monitoring tools are.
 import { readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { z } from "zod";
 
 // strictObject refuses unknown keys, so a typo like "promethues" gives an error
@@ -12,6 +13,8 @@ const ConfigSchema = z
     prometheus: Source.optional(),
     loki: Source.optional(),
     tempo: Source.optional(),
+    // A file with recent deploys and other changes, see connectors/changes.ts
+    changes: z.strictObject({ file: z.string().min(1) }).optional(),
   })
   .refine((c) => c.prometheus || c.loki || c.tempo, "add at least one of: prometheus, loki, tempo");
 
@@ -34,5 +37,9 @@ export async function loadConfig(path: string): Promise<Config> {
 
   const result = ConfigSchema.safeParse(json);
   if (!result.success) throw new Error(`${path} has a problem:\n${z.prettifyError(result.error)}`);
-  return result.data;
+
+  const config = result.data;
+  // A relative path starts from the folder of the config file.
+  if (config.changes) config.changes.file = resolve(dirname(path), config.changes.file);
+  return config;
 }

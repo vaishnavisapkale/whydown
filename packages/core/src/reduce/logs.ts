@@ -1,9 +1,10 @@
 // Turns error logs into facts: the same message 1000 times becomes one fact.
 import type { ErrorLogs, LogLine } from "../connectors/loki.js";
+import { redact } from "../redact/redact.js";
 import type { Compared } from "../types.js";
 import type { Fact } from "./types.js";
 
-const MAX_FACTS = 6;
+const MAX_FACTS = 5;
 const MAX_TEXT = 300; // some error messages are very long
 
 export function reduceLogs({ now, before }: Compared<ErrorLogs>): Fact[] {
@@ -44,7 +45,9 @@ export function reduceLogs({ now, before }: Compared<ErrorLogs>): Fact[] {
 
 function describe({ service, message, exception }: LogLine): string {
   const text = `${service} logged "${message}"${exception ? ` (${exception})` : ""}`;
-  return withoutIds(text).slice(0, MAX_TEXT);
+  // Redact before cutting: half a password would no longer be recognised as one.
+  // The first cut only keeps extremely long lines from slowing us down.
+  return withoutIds(redact(text.slice(0, 5000))).slice(0, MAX_TEXT);
 }
 
 // "order 8f3a... failed" is different for every order. Replacing the ID makes the

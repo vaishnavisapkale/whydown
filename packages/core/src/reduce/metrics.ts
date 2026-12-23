@@ -3,7 +3,7 @@ import type { CallStats } from "../connectors/prometheus.js";
 import type { Compared } from "../types.js";
 import type { Fact } from "./types.js";
 
-const MAX_FACTS = 10;
+const MAX_FACTS = 8;
 
 // Small differences are normal. Only these count as a problem:
 const PROBLEM_ERROR_RATE = 0.01; // at least 1% of the calls fail

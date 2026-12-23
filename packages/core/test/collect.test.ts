@@ -94,7 +94,7 @@ test("collects metrics, logs and traces", async () => {
   const connectors = createConnectors({ prometheus: { url }, loki: { url }, tempo: { url } });
   const data = await collect(connectors, investigation);
 
-  expect(data.unavailable).toEqual([]);
+  expect(data.unavailable).toEqual([{ source: "changes", reason: "not in the config" }]);
   expect(data.metrics!.now).toEqual([
     { service: "orders", kind: "incoming", name: "/orders", calls: 100, errors: 7, avgMs: 199 },
   ]);
@@ -141,7 +141,7 @@ test("a broken or missing tool is reported and does not stop the others", async 
 
   expect(data.metrics).toBeUndefined();
   expect(data.logs!.now.totals).toHaveLength(1);
-  expect(data.unavailable).toHaveLength(2);
+  expect(data.unavailable).toHaveLength(3);
   expect(data.unavailable).toContainEqual({ source: "tempo", reason: "not in the config" });
   expect(data.unavailable).toContainEqual({ source: "prometheus", reason: "answered with status 500: broken" });
 });
