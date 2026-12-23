@@ -7,6 +7,17 @@ import { z } from "zod";
 // instead of being silently ignored.
 const Source = z.strictObject({ url: z.url({ protocol: /^https?$/ }) });
 
+// There is no place for the API key here on purpose: config files end up in git.
+// It comes from the environment variable WHYDOWN_LLM_KEY.
+const LlmSettings = z.discriminatedUnion("provider", [
+  z.strictObject({
+    provider: z.literal("openai-compatible"),
+    url: z.url({ protocol: /^https?$/ }), // http://localhost:11434/v1 for Ollama
+    model: z.string().min(1),
+  }),
+  z.strictObject({ provider: z.literal("anthropic"), model: z.string().min(1) }),
+]);
+
 const ConfigSchema = z
   .strictObject({
     // Each one is optional: not every team has all three.
@@ -15,6 +26,8 @@ const ConfigSchema = z
     tempo: Source.optional(),
     // A file with recent deploys and other changes, see connectors/changes.ts
     changes: z.strictObject({ file: z.string().min(1) }).optional(),
+    // Without it, WhyDown only shows the facts.
+    llm: LlmSettings.optional(),
   })
   .refine((c) => c.prometheus || c.loki || c.tempo, "add at least one of: prometheus, loki, tempo");
 

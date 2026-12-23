@@ -2,19 +2,20 @@
 // The `whydown` command. It reads the arguments, calls the engine
 // (packages/core) and prints the result. The real work happens in the engine.
 import { parseArgs } from "node:util";
-import { buildBundle, collect, createConnectors, loadConfig, parseDuration, runDoctor } from "@whydown/core";
-import { printBundle, printRawData } from "./print.js";
+import { analyze, buildBundle, collect, createConnectors, createLlm, loadConfig, parseDuration, runDoctor } from "@whydown/core";
+import { printBundle, printRawData, printReport } from "./print.js";
 
 const HELP = `Usage: whydown <command> [options]
 
 Commands:
-  investigate      collect facts about the last minutes from your monitoring tools
+  investigate      find out what went wrong in the last minutes
   doctor           check that WhyDown can reach your monitoring tools
 
 Options:
   --since <time>   how far to look back, such as 30s, 15m or 2h (default: 15m)
   --service <name> look at one service only
   --raw            also show the raw data behind the facts
+  --no-llm         only show the facts, don't ask the LLM
   --config <file>  config file (default: whydown.config.json)
   --help           show this help`;
 
@@ -27,6 +28,7 @@ async function main() {
       since: { type: "string", default: "15m" },
       service: { type: "string" },
       raw: { type: "boolean", default: false },
+      "no-llm": { type: "boolean", default: false },
       config: { type: "string", default: "whydown.config.json" },
       help: { type: "boolean", default: false },
     },
@@ -36,7 +38,7 @@ async function main() {
   if (values.help || command === undefined) {
     console.log(HELP);
   } else if (command === "investigate") {
-    await investigate(values.config, values.since, values.service, values.raw);
+    await investigate(values.config, values.since, values.service, { raw: values.raw, useLlm: !values["no-llm"] });
   } else if (command === "doctor") {
     await doctor(values.config);
   } else {
@@ -44,18 +46,42 @@ async function main() {
   }
 }
 
-async function investigate(configPath: string, since: string, service: string | undefined, raw: boolean) {
+async function investigate(
+  configPath: string,
+  since: string,
+  service: string | undefined,
+  { raw, useLlm }: { raw: boolean; useLlm: boolean },
+) {
   const end = new Date();
   const start = new Date(end.getTime() - parseDuration(since));
   const investigation = { start, end, service, trigger: "manual" };
 
-  const connectors = createConnectors(await loadConfig(configPath));
+  const config = await loadConfig(configPath);
+  const connectors = createConnectors(config);
   const data = await collect(connectors, investigation);
   if (raw) printRawData(data);
-  printBundle(buildBundle(investigation, data));
+  const bundle = buildBundle(investigation, data);
+  printBundle(bundle);
 
-  // One missing source is fine, but with none at all there is nothing to show.
-  if (!data.metrics && !data.logs && !data.traces) process.exitCode = 1;
+  // One missing source is fine, but with none at all there is nothing to explain.
+  if (!data.metrics && !data.logs && !data.traces) {
+    process.exitCode = 1;
+    return;
+  }
+
+  if (!useLlm) return;
+  if (!config.llm) {
+    console.log('\nAdd "llm" to the config file to get an explanation of these facts.');
+    return;
+  }
+  const llm = createLlm(config.llm, process.env.WHYDOWN_LLM_KEY);
+  console.log(`\nAsking ${llm.name}, this can take a few minutes with a local model...`);
+  try {
+    printReport(await analyze(llm, bundle));
+  } catch (err) {
+    // The facts above are still useful, so this is not a reason to hide them.
+    throw new Error(`Could not get an explanation from ${llm.name}: ${err instanceof Error ? err.message : err}`);
+  }
 }
 
 async function doctor(configPath: string) {

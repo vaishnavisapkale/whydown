@@ -1,4 +1,4 @@
-// The only place where WhyDown talks to a monitoring tool.
+// The only place where WhyDown talks to a monitoring tool (the LLM is in llm/).
 // It can only send GET requests (read-only), and each one has a time limit.
 const TIMEOUT_MS = 10_000;
 
@@ -33,7 +33,7 @@ export async function getJson(
 }
 
 // fetch only says "fetch failed". The useful reason is hidden in err.cause.
-function explainNetworkError(err: unknown, timeoutMs: number): string {
+export function explainNetworkError(err: unknown, timeoutMs: number): string {
   if (!(err instanceof Error)) return String(err);
   if (err.name === "TimeoutError") return `no answer within ${timeoutMs / 1000} s`;
   const cause = err.cause as { code?: string; message?: string } | undefined;
