@@ -4,17 +4,20 @@ import { z } from "zod";
 import { getJson, toSeconds } from "./http.js";
 import type { Connector, TimeWindow } from "./types.js";
 
-// Traffic of one route (such as "/orders") during the period.
-export interface RouteStats {
+// How one kind of call went during the period.
+export interface CallStats {
   service: string;
-  route: string;
-  requests: number;
-  errors: number; // answers with a 5xx status
-  p95Ms?: number; // 95% of the requests were at least this fast
+  // incoming = requests the service received, outgoing = HTTP calls it made,
+  // database = queries it sent
+  kind: "incoming" | "outgoing" | "database";
+  name: string; // "/orders", "gateway" or "INSERT postgres"
+  calls: number;
+  errors: number;
+  avgMs: number;
 }
 
 export interface Prometheus extends Connector {
-  getRouteStats(window: TimeWindow, service?: string): Promise<RouteStats[]>;
+  getCallStats(window: TimeWindow, service?: string): Promise<CallStats[]>;
 }
 
 // We check the shape of every answer, so a surprise fails here with a clear error.
@@ -30,25 +33,48 @@ const QueryResult = z.object({
   }),
 });
 
-const MAX_ROUTES = 100;
+const MAX_SERIES = 100;
 
-// The standard OpenTelemetry metric: how long each incoming HTTP request took.
-const METRIC = "http_server_request_duration_seconds";
+// The standard OpenTelemetry metrics. For each one: which labels name the call,
+// which calls to look at, and which of those count as an error.
+const SOURCES = [
+  {
+    kind: "incoming",
+    metric: "http_server_request_duration_seconds",
+    labels: ["http_route"],
+    only: 'http_route!=""',
+    errors: 'http_response_status_code=~"5.."',
+  },
+  {
+    kind: "outgoing",
+    metric: "http_client_request_duration_seconds",
+    labels: ["server_address"],
+    // 4317 and 4318 are the ports for sending telemetry, not part of the app's work.
+    only: 'server_port!~"4317|4318"',
+    errors: 'error_type!=""',
+  },
+  {
+    kind: "database",
+    metric: "db_client_operation_duration_seconds",
+    labels: ["db_operation_name", "server_address"],
+    only: 'db_operation_name!=""',
+    errors: 'error_type!=""',
+  },
+] as const;
 
 export function createPrometheus(url: string): Prometheus {
-  // Runs one PromQL query and returns a value for each service + route.
-  async function queryByRoute(promql: string, end: Date): Promise<Map<string, number>> {
+  // Runs one PromQL query. Returns a number for each combination of labels.
+  async function query(promql: string, labels: string[], end: Date): Promise<Map<string, number>> {
     const answer = await getJson(url, "/api/v1/query", {
       query: promql,
       time: toSeconds(end),
       timeout: "10s",
-      limit: String(MAX_ROUTES),
+      limit: String(MAX_SERIES),
     });
-    const values = new Map<string, number>();
-    for (const { metric, value } of QueryResult.parse(answer).data.result) {
-      values.set(JSON.stringify([metric.service_name, metric.http_route]), Number(value[1]));
-    }
-    return values;
+    const { result } = QueryResult.parse(answer).data;
+    return new Map(
+      result.map(({ metric, value }) => [JSON.stringify(labels.map((l) => metric[l] ?? "")), Number(value[1])]),
+    );
   }
 
   return {
@@ -64,42 +90,44 @@ export function createPrometheus(url: string): Prometheus {
       return LabelValues.parse(answer).data;
     },
 
-    async getRouteStats({ start, end }, service) {
-      // Example of the finished filter: {http_route!="",service_name="orders"}[900s]
+    async getCallStats({ start, end }, service) {
       const seconds = Math.round((end.getTime() - start.getTime()) / 1000);
-      const filter = `http_route!=""${service ? `,service_name=${JSON.stringify(service)}` : ""}`;
-      const by = "service_name, http_route";
+      const serviceFilter = service ? `,service_name=${JSON.stringify(service)}` : "";
 
-      // increase() = how much a counter grew during the period. Prometheus
-      // estimates it from samples, so the numbers are close but not exact.
-      const [requests, errors, p95] = await Promise.all([
-        queryByRoute(`sum by (${by}) (increase(${METRIC}_count{${filter}}[${seconds}s]))`, end),
-        queryByRoute(
-          `sum by (${by}) (increase(${METRIC}_count{${filter},http_response_status_code=~"5.."}[${seconds}s]))`,
-          end,
-        ),
-        queryByRoute(
-          `histogram_quantile(0.95, sum by (le, ${by}) (increase(${METRIC}_bucket{${filter}}[${seconds}s])))`,
-          end,
-        ),
-      ]);
+      const perSource = await Promise.all(
+        SOURCES.map(async ({ kind, metric, labels, only, errors }) => {
+          const by = ["service_name", ...labels];
+          // increase() = how much a counter grew during the period. Prometheus
+          // estimates it from samples, so counts are close but not exact.
+          const grew = (name: string, extra = "") =>
+            query(
+              `sum by (${by.join(", ")}) (increase(${name}{${only}${serviceFilter}${extra}}[${seconds}s]))`,
+              by,
+              end,
+            );
+          const [calls, failed, totalSeconds] = await Promise.all([
+            grew(`${metric}_count`),
+            grew(`${metric}_count`, `,${errors}`),
+            grew(`${metric}_sum`),
+          ]);
 
-      const stats: RouteStats[] = [];
-      for (const [key, count] of requests) {
-        if (Math.round(count) === 0) continue; // no traffic during this period
-        const [service, route] = JSON.parse(key) as [string, string];
-        const seconds = p95.get(key);
-        stats.push({
-          service,
-          route,
-          requests: Math.round(count),
-          errors: Math.round(errors.get(key) ?? 0),
-          // Also an estimate: requests are counted in groups such as "1 s to 2.5 s".
-          // Prometheus answers "NaN" when it can't calculate a p95.
-          p95Ms: seconds !== undefined && Number.isFinite(seconds) ? Math.round(seconds * 1000) : undefined,
-        });
-      }
-      return stats;
+          const stats: CallStats[] = [];
+          for (const [key, count] of calls) {
+            if (Math.round(count) === 0) continue; // not used during this period
+            const [service, ...names] = JSON.parse(key) as string[];
+            stats.push({
+              service,
+              kind,
+              name: names.filter(Boolean).join(" "),
+              calls: Math.round(count),
+              errors: Math.round(failed.get(key) ?? 0),
+              avgMs: Math.round(((totalSeconds.get(key) ?? 0) / count) * 1000),
+            });
+          }
+          return stats;
+        }),
+      );
+      return perSource.flat();
     },
   };
 }

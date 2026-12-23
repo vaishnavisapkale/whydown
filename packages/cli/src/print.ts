@@ -1,32 +1,44 @@
-// Prints the raw data in a readable way. In step 4 a real report replaces this.
-import type { ErrorLogs, Investigation, RawData, RouteStats, Span, Trace } from "@whydown/core";
+// Prints the facts, and with --raw also the data behind them.
+import type { CallStats, ErrorLogs, EvidenceBundle, RawData, Span, Trace } from "@whydown/core";
 
 const LOG_LINES_TO_PRINT = 5;
 
 const clock = (date: Date) => date.toLocaleTimeString("en-GB"); // 24-hour clock
 
-export function printRawData({ start, end, service }: Investigation, data: RawData) {
-  console.log(`Period: ${clock(start)} to ${clock(end)}${service ? `, service: ${service}` : ""}`);
-  if (data.metrics) printMetrics(data.metrics);
-  if (data.logs) printLogs(data.logs);
-  if (data.traces) {
-    printTraces("FAILED REQUESTS, examples (Tempo)", data.traces.failed);
-    printTraces("SLOWEST REQUESTS, examples (Tempo)", data.traces.slowest);
-  }
-  if (data.unavailable.length > 0) {
+export function printBundle({ investigation, items, unavailable }: EvidenceBundle) {
+  const { start, end, service } = investigation;
+  const before = new Date(start.getTime() - (end.getTime() - start.getTime()));
+  console.log(`\nPeriod: ${clock(start)} to ${clock(end)}${service ? `, service: ${service}` : ""}`);
+  console.log(`Compared with "before": ${clock(before)} to ${clock(start)}`);
+
+  console.log("\nFACTS");
+  if (items.length === 0) console.log("  none");
+  for (const { id, kind, summary } of items) console.log(`  ${id.padEnd(4)}${kind.padEnd(8)}${summary}`);
+
+  if (unavailable.length > 0) {
     console.log("\nCOULD NOT READ");
-    for (const { source, reason } of data.unavailable) console.log(`  ${source}: ${reason}`);
+    for (const { source, reason } of unavailable) console.log(`  ${source}: ${reason}`);
   }
 }
 
-function printMetrics(stats: RouteStats[]) {
-  console.log("\nREQUESTS, estimated (Prometheus)");
+export function printRawData({ metrics, logs, traces }: RawData) {
+  if (metrics) {
+    printCalls("CALLS NOW (Prometheus)", metrics.now);
+    printCalls("CALLS BEFORE (Prometheus)", metrics.before);
+  }
+  if (logs) printLogs(logs.now);
+  if (traces) {
+    printTraces("FAILED REQUESTS, examples (Tempo)", traces.failed);
+    printTraces("SLOWEST REQUESTS, examples (Tempo)", traces.slowest);
+  }
+}
+
+function printCalls(title: string, stats: CallStats[]) {
+  console.log(`\n${title}`);
   if (stats.length === 0) return console.log("  none");
-  console.log(`  ${"service".padEnd(12)}${"route".padEnd(16)}${"requests".padStart(9)}${"errors".padStart(14)}${"p95".padStart(10)}`);
-  for (const { service, route, requests, errors, p95Ms } of stats) {
-    const errorText = `${errors} (${Math.round((errors / requests) * 100)}%)`;
-    const p95Text = p95Ms === undefined ? "-" : `${p95Ms} ms`;
-    console.log(`  ${service.padEnd(12)}${route.padEnd(16)}${String(requests).padStart(9)}${errorText.padStart(14)}${p95Text.padStart(10)}`);
+  console.log(`  ${"service".padEnd(12)}${"kind".padEnd(10)}${"name".padEnd(20)}${"calls".padStart(7)}${"errors".padStart(8)}${"average".padStart(10)}`);
+  for (const { service, kind, name, calls, errors, avgMs } of stats) {
+    console.log(`  ${service.padEnd(12)}${kind.padEnd(10)}${name.padEnd(20)}${String(calls).padStart(7)}${String(errors).padStart(8)}${`${avgMs} ms`.padStart(10)}`);
   }
 }
 

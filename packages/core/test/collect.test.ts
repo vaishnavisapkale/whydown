@@ -12,9 +12,10 @@ let server: Server;
 let url: string;
 let requests: { method?: string; path: string; params: URLSearchParams }[] = [];
 
-// Prometheus: 100 requests, 7 errors, and a p95 it can't calculate.
+// Prometheus: 100 requests, 7 errors, 20 seconds in total. No outgoing calls.
 function prometheusAnswer(query: string) {
-  const value = query.includes("histogram_quantile") ? "NaN" : query.includes("5..") ? "7.2" : "99.6";
+  if (!query.includes("http_server")) return { data: { result: [] } };
+  const value = query.includes("_sum") ? "20" : query.includes("5..") ? "7.2" : "100.4";
   return { data: { result: [{ metric: { service_name: "orders", http_route: "/orders" }, value: [1900, value] }] } };
 }
 
@@ -94,11 +95,13 @@ test("collects metrics, logs and traces", async () => {
   const data = await collect(connectors, investigation);
 
   expect(data.unavailable).toEqual([]);
-  expect(data.metrics).toEqual([{ service: "orders", route: "/orders", requests: 100, errors: 7, p95Ms: undefined }]);
+  expect(data.metrics!.now).toEqual([
+    { service: "orders", kind: "incoming", name: "/orders", calls: 100, errors: 7, avgMs: 199 },
+  ]);
 
-  expect(data.logs!.totals).toEqual([{ service: "payments", count: 321 }]);
-  expect(data.logs!.latest.map((line) => line.message)).toEqual(["newer", "older"]);
-  expect(data.logs!.latest[0]).toMatchObject({ service: "payments", exception: "boom", traceId: "abc" });
+  expect(data.logs!.now.totals).toEqual([{ service: "payments", count: 321 }]);
+  expect(data.logs!.now.latest.map((line) => line.message)).toEqual(["newer", "older"]);
+  expect(data.logs!.now.latest[0]).toMatchObject({ service: "payments", exception: "boom", traceId: "abc" });
 
   // The slowest traces come first, and their IDs have the full 32 characters.
   expect(data.traces!.slowest.map((trace) => trace.durationMs)).toEqual([900, 300]);
@@ -119,9 +122,13 @@ test("every query is read-only and has a time and a limit", async () => {
 
   expect(requests.every((request) => request.method === "GET")).toBe(true);
   const queries = requests.filter((request) => !request.path.startsWith("/api/traces/"));
-  expect(queries).toHaveLength(7);
+  // 9 for Prometheus and 2 for Loki, each for "now" and "before", and 2 for Tempo.
+  expect(queries).toHaveLength(24);
+  const ends = queries.map(({ params }) => params.get("end") ?? params.get("time"));
+  // "before" ends where the investigated period starts.
+  expect(ends.filter((end) => end === "1900")).toHaveLength(13);
+  expect(ends.filter((end) => end === "1000")).toHaveLength(11);
   for (const { params } of queries) {
-    expect(params.get("end") ?? params.get("time")).toBe("1900");
     expect(Number(params.get("limit"))).toBeGreaterThan(0);
     // The service name is escaped, so a quote can't change the query.
     expect(params.get("query") ?? params.get("q")).toContain('"a\\"b"');
@@ -133,7 +140,7 @@ test("a broken or missing tool is reported and does not stop the others", async 
   const data = await collect(connectors, investigation);
 
   expect(data.metrics).toBeUndefined();
-  expect(data.logs!.totals).toHaveLength(1);
+  expect(data.logs!.now.totals).toHaveLength(1);
   expect(data.unavailable).toHaveLength(2);
   expect(data.unavailable).toContainEqual({ source: "tempo", reason: "not in the config" });
   expect(data.unavailable).toContainEqual({ source: "prometheus", reason: "answered with status 500: broken" });
