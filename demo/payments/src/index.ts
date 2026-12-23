@@ -1,5 +1,7 @@
 // Payments service: charges the customer through the gateway,
 // then saves the payment in Postgres.
+import "@demo/shared/tracing"; // must stay first, see that file
+import { logger } from "@demo/shared/logger";
 import express from "express";
 import { Pool } from "pg";
 
@@ -15,7 +17,7 @@ const db = new Pool({
 });
 
 // Without this handler, losing an idle connection would crash the process.
-db.on("error", (err) => console.error("idle database connection failed:", err.message));
+db.on("error", (err) => logger.error({ err }, "idle database connection failed"));
 
 const app = express();
 app.use(express.json());
@@ -36,7 +38,7 @@ app.post("/payments", async (req, res) => {
   try {
     chargeId = await chargeCustomer(amountCents);
   } catch (err) {
-    console.error(`gateway charge failed for order ${orderId}:`, err);
+    logger.error({ err, orderId }, "gateway charge failed");
     // 502 = "a service I depend on failed"
     res.status(502).json({ error: "payment gateway failed" });
     return;
@@ -51,7 +53,7 @@ app.post("/payments", async (req, res) => {
     res.status(201).json({ paymentId: result.rows[0].id, status: "paid" });
   } catch (err) {
     // Simplified: a real shop would refund the charge or retry the save here.
-    console.error(`saving payment failed for order ${orderId}:`, err);
+    logger.error({ err, orderId }, "saving payment failed");
     res.status(500).json({ error: "could not save payment" });
   }
 });
@@ -79,10 +81,10 @@ async function main() {
       created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
     )
   `);
-  app.listen(PORT, () => console.log(`payments listening on ${PORT}`));
+  app.listen(PORT, () => logger.info(`payments listening on ${PORT}`));
 }
 
 main().catch((err) => {
-  console.error("payments failed to start:", err);
+  logger.fatal({ err }, "payments failed to start");
   process.exit(1);
 });

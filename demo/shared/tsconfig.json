@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // declaration: also write .d.ts files, so other packages get the types
+  "compilerOptions": { "rootDir": "src", "outDir": "dist", "declaration": true },
+  "include": ["src"]
+}

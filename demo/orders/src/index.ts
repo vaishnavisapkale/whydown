@@ -1,5 +1,7 @@
 // Orders service: the shop's front door. It checks the order,
 // works out the price and asks the payments service to charge for it.
+import "@demo/shared/tracing"; // must stay first, see that file
+import { logger } from "@demo/shared/logger";
 import express from "express";
 import { randomUUID } from "node:crypto";
 
@@ -47,12 +49,12 @@ app.post("/orders", async (req, res) => {
     if (!response.ok) throw new Error(`payments answered with status ${response.status}`);
     const payment = (await response.json()) as { paymentId: number };
 
-    console.log(`order ${orderId} paid`);
+    logger.info({ orderId, amountCents }, "order paid");
     res.status(201).json({ orderId, item, quantity, amountCents, paymentId: payment.paymentId });
   } catch (err) {
-    console.error(`order ${orderId} failed:`, err);
+    logger.error({ err, orderId }, "order failed");
     res.status(502).json({ orderId, error: "payment failed" });
   }
 });
 
-app.listen(PORT, () => console.log(`orders listening on ${PORT}`));
+app.listen(PORT, () => logger.info(`orders listening on ${PORT}`));

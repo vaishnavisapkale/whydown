@@ -5,6 +5,17 @@
 # "127.0.0.1:3001:3001" makes a port reachable from this computer only.
 name: whydown-demo
 
+# Telemetry settings shared by orders and payments. "&telemetry" names this
+# block and "<<: *telemetry" pastes it into a service below.
+x-telemetry: &telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: otlp
+  # Send metrics every 10 s (the default is 60 s) so graphs react quickly.
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+  OTEL_METRIC_EXPORT_TIMEOUT: "5000"
+
 services:
   orders:
     build:
@@ -13,10 +24,12 @@ services:
       args: { SERVICE: orders }
     init: true # passes stop signals to Node, so "down" is quick
     environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: orders
       PORT: "3001"
       PAYMENTS_URL: http://payments:3002
     ports: ["127.0.0.1:3001:3001"]
-    depends_on: [payments]
+    depends_on: [payments, lgtm]
 
   payments:
     build:
@@ -25,11 +38,14 @@ services:
       args: { SERVICE: payments }
     init: true
     environment:
+      <<: *telemetry
+      OTEL_SERVICE_NAME: payments
       PORT: "3002"
       GATEWAY_URL: http://gateway:3003
       DATABASE_URL: postgres://shop@postgres:5432/shop
     ports: ["127.0.0.1:3002:3002"]
     depends_on:
+      lgtm: { condition: service_started }
       gateway: { condition: service_started }
       postgres: { condition: service_healthy } # wait until it accepts connections
 
@@ -57,3 +73,16 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # All monitoring in one container: a collector that receives OTLP data, plus
+  # Prometheus (metrics), Loki (logs), Tempo (traces) and Grafana (the website).
+  # Data is not kept after "docker compose down".
+  lgtm:
+    image: grafana/otel-lgtm:0.44.0
+    ports:
+      - "127.0.0.1:3000:3000" # Grafana
+      - "127.0.0.1:4317:4317" # OTLP over gRPC
+      - "127.0.0.1:4318:4318" # OTLP over HTTP
+      - "127.0.0.1:9090:9090" # Prometheus
+      - "127.0.0.1:3100:3100" # Loki
+      - "127.0.0.1:3200:3200" # Tempo
