@@ -1,0 +1,6 @@
+# Not copied into Docker images: images install and build their own copies.
+**/node_modules
+**/dist
+.git
+**/.env*
+**/.DS_Store

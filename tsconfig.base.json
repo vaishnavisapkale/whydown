@@ -1,0 +1,14 @@
+{
+  // Settings shared by every package. Each package's tsconfig.json extends this.
+  "compilerOptions": {
+    "target": "ES2023",
+    // node16: the output is ESM or CommonJS depending on "type" in package.json
+    "module": "node16",
+    "moduleResolution": "node16",
+    "types": ["node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "sourceMap": true
+  }
+}

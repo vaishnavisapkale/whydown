@@ -1,0 +1,4 @@
+# Every folder matched here is its own package, all installed together.
+packages:
+  - "packages/*" # WhyDown itself (from step 2)
+  - "demo/*" # the demo shop

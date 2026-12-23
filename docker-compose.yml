@@ -1,0 +1,59 @@
+# The demo shop: orders -> payments -> Postgres + fake gateway.
+# Start: docker compose up --build     Stop: docker compose down
+#
+# Containers reach each other by service name, e.g. http://payments:3002.
+# "127.0.0.1:3001:3001" makes a port reachable from this computer only.
+name: whydown-demo
+
+services:
+  orders:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+      args: { SERVICE: orders }
+    init: true # passes stop signals to Node, so "down" is quick
+    environment:
+      PORT: "3001"
+      PAYMENTS_URL: http://payments:3002
+    ports: ["127.0.0.1:3001:3001"]
+    depends_on: [payments]
+
+  payments:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+      args: { SERVICE: payments }
+    init: true
+    environment:
+      PORT: "3002"
+      GATEWAY_URL: http://gateway:3003
+      DATABASE_URL: postgres://shop@postgres:5432/shop
+    ports: ["127.0.0.1:3002:3002"]
+    depends_on:
+      gateway: { condition: service_started }
+      postgres: { condition: service_healthy } # wait until it accepts connections
+
+  # Pretends to be an external payment company, so it will never send telemetry.
+  gateway:
+    build:
+      context: .
+      dockerfile: demo/Dockerfile
+      args: { SERVICE: gateway }
+    init: true
+    environment:
+      PORT: "3003"
+    ports: ["127.0.0.1:3003:3003"]
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      # "trust" = no password. OK only because this is a demo and the port
+      # is not published, so just the containers above can connect.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "shop", "-d", "shop"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

@@ -1,0 +1,11 @@
+{
+  "name": "whydown-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.34.10",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "pnpm -r build",
+    "demo:up": "docker compose up --build",
+    "demo:down": "docker compose down"
+  }
+}
