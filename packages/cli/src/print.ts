@@ -1,5 +1,5 @@
 // Prints the facts, and with --raw also the data behind them.
-import type { CallStats, ErrorLogs, EvidenceBundle, RawData, Report, Span, Trace } from "@whydown/core";
+import type { CallStats, ErrorLogs, EvidenceBundle, RawData, Span, Trace } from "@whydown/core";
 
 const LOG_LINES_TO_PRINT = 5;
 
@@ -18,27 +18,6 @@ export function printBundle({ investigation, items, unavailable }: EvidenceBundl
   if (unavailable.length > 0) {
     console.log("\nCOULD NOT READ");
     for (const { source, reason } of unavailable) console.log(`  ${source}: ${reason}`);
-  }
-}
-
-export function printReport(report: Report) {
-  const { status, suspect, summary, claims, notTheCause, nextSteps, confidence } = report;
-  console.log(`\nREPORT (not checked yet)`);
-  console.log(`  ${status === "root_cause_found" ? "Likely cause found" : "No clear cause found"}`);
-  console.log(`  Suspect: ${suspect ?? "none"}   Confidence: ${Math.round(confidence * 100)}%`);
-  console.log(`  ${summary}`);
-
-  const printClaims = (title: string, list: Report["claims"]) => {
-    if (list.length === 0) return;
-    console.log(`\n  ${title}`);
-    for (const { text, evidence } of list) console.log(`  - ${text} [${evidence.join(", ")}]`);
-  };
-  printClaims("What happened:", claims);
-  printClaims("Not the cause:", notTheCause);
-
-  if (nextSteps.length > 0) {
-    console.log("\n  Next steps:");
-    nextSteps.forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
   }
 }
 

@@ -36,6 +36,7 @@ export interface EvidenceItem {
   service: string;
   summary: string;
   numbers?: Record<string, number>; // the same numbers as in the summary, for checking claims
+  statuses?: { service: string; status: string }[]; // who answered with which HTTP status
   link?: string;
 }
 

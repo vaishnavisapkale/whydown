@@ -13,8 +13,10 @@ How to find the cause:
 Rules for the answer:
 - Use only the given facts. Never invent numbers, names or events.
 - Every claim must list the IDs of the facts that support it.
+- Copy numbers and status codes exactly, and give each one to the right service.
 - Say how things are connected only as far as the facts show it.
-- If nothing is clearly wrong, or the facts don't point to one cause, use status "no_clear_cause", set suspect to null and give a low confidence.
+- Use status "root_cause_found" when the facts point to one part of the system, and name that part as the suspect in one or two words, such as "payments". You don't need to know why that part broke.
+- Use status "no_clear_cause" when nothing is clearly wrong or the facts point to several possible causes. Then set suspect to null and give a low confidence.
 - If a monitoring tool could not be read, keep in mind that facts may be missing.
 - Write short, plain sentences that a developer understands without extra explanation.
 

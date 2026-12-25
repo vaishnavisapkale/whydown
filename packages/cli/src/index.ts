@@ -2,8 +2,8 @@
 // The `whydown` command. It reads the arguments, calls the engine
 // (packages/core) and prints the result. The real work happens in the engine.
 import { parseArgs } from "node:util";
-import { analyze, buildBundle, collect, createConnectors, createLlm, loadConfig, parseDuration, runDoctor } from "@whydown/core";
-import { printBundle, printRawData, printReport } from "./print.js";
+import { createConnectors, createLlm, investigate, loadConfig, parseDuration, renderReport, runDoctor } from "@whydown/core";
+import { printBundle, printRawData } from "./print.js";
 
 const HELP = `Usage: whydown <command> [options]
 
@@ -38,7 +38,7 @@ async function main() {
   if (values.help || command === undefined) {
     console.log(HELP);
   } else if (command === "investigate") {
-    await investigate(values.config, values.since, values.service, { raw: values.raw, useLlm: !values["no-llm"] });
+    await runInvestigation(values.config, values.since, values.service, { raw: values.raw, useLlm: !values["no-llm"] });
   } else if (command === "doctor") {
     await doctor(values.config);
   } else {
@@ -46,7 +46,7 @@ async function main() {
   }
 }
 
-async function investigate(
+async function runInvestigation(
   configPath: string,
   since: string,
   service: string | undefined,
@@ -57,31 +57,21 @@ async function investigate(
   const investigation = { start, end, service, trigger: "manual" };
 
   const config = await loadConfig(configPath);
-  const connectors = createConnectors(config);
-  const data = await collect(connectors, investigation);
-  if (raw) printRawData(data);
-  const bundle = buildBundle(investigation, data);
-  printBundle(bundle);
+  const llm = useLlm && config.llm ? createLlm(config.llm, process.env.WHYDOWN_LLM_KEY) : undefined;
 
-  // One missing source is fine, but with none at all there is nothing to explain.
-  if (!data.metrics && !data.logs && !data.traces) {
-    process.exitCode = 1;
-    return;
-  }
+  const { report } = await investigate({
+    connectors: createConnectors(config),
+    investigation,
+    llm,
+    onFacts(bundle, data) {
+      if (raw) printRawData(data);
+      printBundle(bundle);
+      if (llm) console.log(`\nAsking ${llm.name}, this can take a few minutes with a local model...`);
+    },
+  });
 
-  if (!useLlm) return;
-  if (!config.llm) {
-    console.log('\nAdd "llm" to the config file to get an explanation of these facts.');
-    return;
-  }
-  const llm = createLlm(config.llm, process.env.WHYDOWN_LLM_KEY);
-  console.log(`\nAsking ${llm.name}, this can take a few minutes with a local model...`);
-  try {
-    printReport(await analyze(llm, bundle));
-  } catch (err) {
-    // The facts above are still useful, so this is not a reason to hide them.
-    throw new Error(`Could not get an explanation from ${llm.name}: ${err instanceof Error ? err.message : err}`);
-  }
+  if (report) console.log(`\n${renderReport(report)}`);
+  else if (!config.llm) console.log('\nAdd "llm" to the config file to get an explanation of these facts.');
 }
 
 async function doctor(configPath: string) {

@@ -26,6 +26,7 @@ function whereItFailed(trace: Trace): KeyedFact {
   const deepest = failed.find((span) => !failed.some((other) => other.parentId !== undefined && isInside(other, span, trace)));
   if (!deepest) return undefined;
 
+  const statuses = whoAnsweredWhat(trace);
   const reason = [deepest.statusCode && `status ${deepest.statusCode}`, deepest.error].filter(Boolean).join(", ");
   return {
     key: `failed ${describeStep(deepest)} ${reason}`,
@@ -34,10 +35,25 @@ function whereItFailed(trace: Trace): KeyedFact {
       service: deepest.service,
       summary:
         `Example of a failed request, ${trace.name} (trace ${trace.id}): ` +
-        `the deepest failed step is "${describeStep(deepest)}"${reason ? ` with ${reason}` : ""}.`,
+        `the deepest failed step is "${describeStep(deepest)}"${reason ? ` with ${reason}` : ""}.` +
+        (statuses.length > 0 ? ` Answers in this request: ${statuses.map((s) => `${s.service} ${s.status}`).join(", ")}.` : ""),
+      statuses,
       rank: 1,
     },
   };
+}
+
+// Without this list, an LLM easily mixes up which service sent which status code.
+function whoAnsweredWhat({ spans }: Trace): { service: string; status: string }[] {
+  const answers = new Map<string, { service: string; status: string }>();
+  for (const { kind, service, target, statusCode } of spans) {
+    if (!statusCode) continue;
+    // A "server" step is the service answering. A "client" step shows the answer it
+    // got, which is all we know about systems that send no traces themselves.
+    const who = kind === "server" ? service : kind === "client" ? target?.split("/")[0] : undefined;
+    if (who) answers.set(`${who} ${statusCode}`, { service: who, status: statusCode });
+  }
+  return [...answers.values()];
 }
 
 // A step's own time = its duration minus the time spent in the steps inside it.

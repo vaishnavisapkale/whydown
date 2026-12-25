@@ -24,8 +24,14 @@ export function buildBundle(investigation: Investigation, data: RawData): Eviden
     id: `E${index + 1}`,
     ...fact,
     service: redact(fact.service),
-    summary: redact(fact.summary),
+    summary: withoutControlCharacters(redact(fact.summary)),
   }));
   const unavailable = data.unavailable.map(({ source, reason }) => ({ source, reason: redact(reason) }));
   return { investigation, items, unavailable };
+}
+
+// Log text can contain invisible characters that change colours or hide text in a
+// terminal, so they are replaced by a space.
+function withoutControlCharacters(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ");
 }
